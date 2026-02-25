@@ -457,8 +457,6 @@ struct Tokenize {
     }
 };
 
-#ifdef USE_READLINE
-
 char* iocsh_complete_command(const char* word, int notfirst)
 {
     // ick! ... readline is not re-entrant anyway
@@ -522,7 +520,8 @@ char** iocsh_attempt_completion(const char* word, int start, int end)
     if(start==0) { // complete command name
         return rl_completion_matches(word, iocsh_complete_command);
 
-    } else { // complete some argument
+    } 
+    else { // complete some argument
         // make a copy as split() will insert nils
         size_t linelen = strlen(line);
         std::vector<char> lbuf(linelen+1u);
@@ -562,58 +561,64 @@ char** iocsh_attempt_completion(const char* word, int start, int end)
             }
             err = arg-1u >= size_t(def->pFuncDef->nargs);
         }
-
         if(!err) {
-            // we are being asked to complete a valid command,
-            // for which we have split argument strings.
+    // we are being asked to complete a valid command,
+    // for which we have split argument strings.
 
-            const iocshArg * argdef = def->pFuncDef->arg[arg-1u];
+    const iocshArg *argdef = def->pFuncDef->arg[arg-1u];
 
-            // known argument type
-            rl_attempted_completion_over = 1;
+    // known argument type
+    rl_attempted_completion_over = 1;
 
-            //if input string has a ., we know what record it is.
-            std::string str = word;
-            std::string init_field = "";
-            std::string pv = "";
+    // --- Record + Field completion ---
+    if(argdef->type == iocshArgStringRecord) {
 
-            size_t dot = str.find(".");
+        std::string str(word);
+        size_t dot = str.rfind('.');
 
-            if (dot != std::string::npos) {
-                pv = str.substr(0, dot);
-                init_field = str.substr(dot+1u, str.length());
-            }
+        // Field completion
+        if(dot != std::string::npos && iocshCompleteField) {
+            std::string pv = str.substr(0, dot);
+            std::string prefix = str.substr(dot+1);
+            return iocshCompleteField(pv.c_str(), prefix.c_str());
+        }
 
-            if(!init_field.empty()) {
-                return iocshCompleteField(pv.c_str(), init_field.c_str());
-            }
+        // Record completion fallback
+        if(iocshCompleteRecord)
+            return iocshCompleteRecord(word);
+    }
 
-            if(argdef->type==iocshArgStringRecord && iocshCompleteRecord) {
-                return iocshCompleteRecord(word);
-
-            } else if(argdef->type==iocshArgStringPath) {
-                // use default completion (filesystem)
+            // --- Filesystem path completion ---
+            else if(argdef->type == iocshArgStringPath) {
                 rl_attempted_completion_over = 0;
+            }
 
-            } else if(argdef->type==iocshArgPdbbase) {
+            // --- pdbbase completion ---
+            else if(argdef->type == iocshArgPdbbase) {
                 char **ret = (char**)calloc(2, sizeof(*ret));
                 if(ret)
                     ret[0] = strdup("pdbbase");
                 return ret;
-
-            } else if(arg==1 && strcmp(def->pFuncDef->name, "help")==0) {
-                return rl_completion_matches(word, iocsh_complete_command);
-
-            } else if(arg==1 && strcmp(def->pFuncDef->name, "var")==0) {
-                return rl_completion_matches(word, iocsh_complete_variable);
             }
 
+            // --- help command completion ---
+            else if(arg == 1 && strcmp(def->pFuncDef->name, "help") == 0) {
+                return rl_completion_matches(word, iocsh_complete_command);
+            }
+
+            // --- var command completion ---
+            else if(arg == 1 && strcmp(def->pFuncDef->name, "var") == 0) {
+                return rl_completion_matches(word, iocsh_complete_variable);
+            }
+            else return NULL;
         }
+
+                
 
         return NULL;
     }
 }
-#endif
+
 
 struct ReadlineContext {
     void *context;
